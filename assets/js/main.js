@@ -121,7 +121,8 @@
        the source): 800, 1200 or the full 1600. */
     var frameW = Math.min(1600, (root.getBoundingClientRect().width || 1200) * (window.devicePixelRatio || 1));
     var WIDTH = frameW <= 800 ? 800 : frameW <= 1200 ? 1200 : 1600;
-    function size(src) { return src ? src.replace(/w_1600/, 'w_' + WIDTH) : src; }
+    /* local copies (assets/media/.../w1600.webp, see scripts/media.js) or a Cloudinary fallback */
+    function size(src) { return src ? src.replace(/\/w1600\.webp$/, '/w' + WIDTH + '.webp').replace(/w_1600/, 'w_' + WIDTH) : src; }
 
     /* ---- stage: base + two <img> per part + the dots ---- */
     var stage = $('[data-cz-stage]', root);
@@ -1351,10 +1352,14 @@
     var RESUME_MS = 1200;
     var dpr = Math.min(window.devicePixelRatio || 1, 2);
     var px = (stages.clientWidth || 640) * dpr;
-    var W = px <= 850 ? 800 : (px <= 1250 ? 1200 : 1500);
+    var LOCAL = S.base.charAt(0) === '/';                /* frames copied into assets/media */
+    var W = px <= 850 ? 800 : (LOCAL || px <= 1250 ? 1200 : 1500);
 
     function pad3(n) { n = String(n); while (n.length < 3) n = '0' + n; return n; }
-    function frameURL(k, i) { return S.base + 'f_auto,q_auto:good,w_' + W + '/' + k.folder + '/f-' + pad3(i + 1); }
+    function frameURL(k, i) {
+      return LOCAL ? S.base + k.folder + '/f-' + pad3(i + 1) + '/w' + W + '.webp'
+                   : S.base + 'f_auto,q_auto:good,w_' + W + '/' + k.folder + '/f-' + pad3(i + 1);
+    }
 
     var cur = 0, viewers = [], started = false, visible = false;
 

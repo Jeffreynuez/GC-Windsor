@@ -16,6 +16,30 @@ const IMG = 'https://res.cloudinary.com/' + CLOUD + '/image/upload/';
 const VID = 'https://res.cloudinary.com/' + CLOUD + '/video/upload/';
 
 const D = f => JSON.parse(fs.readFileSync(path.join(ROOT, 'data', f), 'utf8'));
+
+/* MEDIA (since December 2026): images and videos are served from this repo,
+   not from Cloudinary. Every URL below is still worked out as a Cloudinary URL
+   (so the CMS ids and transforms keep their meaning), then swapped for the
+   local copy listed in data/media.json. scripts/media.js makes those copies
+   (npm run media). A URL with no local copy yet falls back to Cloudinary and
+   is listed at the end of the build, so a new CMS upload still shows until
+   the next npm run media. MEDIA_REMOTE=1 skips the swap (media.js uses it to
+   collect the list). */
+const SITE = 'https://www.gcwindsor.com';
+const MEDIA = (() => {
+  if (process.env.MEDIA_REMOTE) return {};
+  try { return JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'media.json'), 'utf8')); } catch (e) { return {}; }
+})();
+const USED = new Set(), MISSING = new Set();
+const CLD_RE = new RegExp('^https://res\\.cloudinary\\.com/' + CLOUD + '/');
+function local(url) {
+  if (!CLD_RE.test(url)) return url;
+  USED.add(url);
+  if (MEDIA[url]) return MEDIA[url];
+  MISSING.add(url);
+  return url;
+}
+const abs = u => (u && u.startsWith('/') ? SITE + u : u);
 const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const out = (f, html) => {
   const p = path.join(ROOT, f);
@@ -44,7 +68,11 @@ const fps = u => { const f = fpOf(u); return f ? ` style="object-position:${f.x}
 function cdn(u, transform, kind) {
   if (!u) return '';
   u = stripFp(String(u));
-  if (!u.startsWith('CDN:')) return u;               // already a full URL
+  if (!u.startsWith('CDN:')) return local(u);        // already a full URL
+  return local(cdnRemote(u, transform, kind));
+}
+/* the Cloudinary URL for a CDN: value (no local swap) */
+function cdnRemote(u, transform, kind) {
   const id = u.slice(4);
   const m = id.match(CDN_RE);
   const base = 'https://res.cloudinary.com/' + CLOUD + '/';
@@ -68,9 +96,9 @@ const img = (u, t) => cdn(u, t || 'f_auto,q_auto', 'image');
 const vid = (u, t) => {
   if (!u) return '';
   u = stripFp(String(u));
-  if (!u.startsWith('CDN:')) return u;
-  const out = cdn(u, t || 'q_auto', 'video');
-  return CDN_RE.test(u.slice(4)) ? out : out + '.mp4';  // bare ids need the ext
+  if (!u.startsWith('CDN:')) return local(u);
+  const out = cdnRemote(u, t || 'q_auto', 'video');
+  return local(CDN_RE.test(u.slice(4)) ? out : out + '.mp4');  // bare ids need the ext
 };
 
 /* editor stamps */
@@ -127,7 +155,7 @@ function buildTheme() {
 
 /* ---------- shared chrome ---------- */
 const FONTS = 'https://fonts.googleapis.com/css2?family=Poppins:ital,wght@0,300;1,200;1,300&family=Jost:wght@200;300;400;500&family=Pinyon+Script&display=swap';
-const OG = img(pages.home.split.image, 'c_fill,g_auto,w_1200,h_630,f_jpg,q_auto');
+const OG = abs(img(pages.home.split.image, 'c_fill,g_auto,w_1200,h_630,f_jpg,q_auto'));
 
 const head = (seo, page) => `<!DOCTYPE html>
 <html lang="en">
@@ -179,7 +207,8 @@ const gcw = () => JSON.stringify({
     products: products.items.map(p => ({ id: p.id, slug: p.slug, knot: p.knot, tie: p.tie, name: p.name }))
   },
   spin: {
-    base: IMG,
+    /* local frames: <base><folder>/f-001/w800.webp (media.js makes w800 and w1200) */
+    base: (!process.env.MEDIA_REMOTE && fs.existsSync(path.join(ROOT, 'assets', 'media', spin.knots[0].folder, 'f-001', 'w800.webp'))) ? '/assets/media/' : IMG,
     baseSpeed: spin.baseSpeed,
     dragDir: spin.dragDir,
     knots: spin.knots.map(k => ({ id: k.id, label: k.label, folder: k.folder, count: k.count }))
@@ -361,7 +390,7 @@ ${customizerHTML()}
       <p class="lead cz__intro"${edf('spin.json', 'intro')}>${esc(spin.intro)}</p>
     </div>
     <div class="spin__thumbs reveal" data-delay="1">
-      ${spin.knots.map((k, i) => `<button class="spin__thumb${i === 0 ? ' is-active' : ''}" type="button" data-spin-thumb="${i}" aria-label="Show the ${esc(k.label)} knot"${edi('spin.json', 'knots', i)}><span class="spin__thumbimg" style="background-image:url('${IMG}f_auto,q_auto,w_200/${esc(k.folder)}/f-001')"></span><span class="spin__thumblabel"${edf('spin.json', `knots.${i}.label`)}>${esc(k.label)}</span></button>`).join('')}
+      ${spin.knots.map((k, i) => `<button class="spin__thumb${i === 0 ? ' is-active' : ''}" type="button" data-spin-thumb="${i}" aria-label="Show the ${esc(k.label)} knot"${edi('spin.json', 'knots', i)}><span class="spin__thumbimg" style="background-image:url('${esc(local(IMG + 'f_auto,q_auto,w_200/' + k.folder + '/f-001'))}')"></span><span class="spin__thumblabel"${edf('spin.json', `knots.${i}.label`)}>${esc(k.label)}</span></button>`).join('')}
     </div>
     <div class="spin__stagewrap reveal" data-delay="2">
       <img class="spin__amb" src="${img(ROOSTER, 'f_auto,q_auto,w_900')}" alt="" aria-hidden="true" loading="lazy">
@@ -745,4 +774,9 @@ buildEmbedCustomizer();
 
 const combos = swapper.types[0].designs.reduce((n, d) => n + (d.status === 'available' ? d.colors.length : 0), 0)
              * swapper.types[1].designs.reduce((n, d) => n + (d.status === 'available' ? d.colors.length : 0), 0);
+if (process.env.MEDIA_LIST) fs.writeFileSync(process.env.MEDIA_LIST, JSON.stringify([...USED].sort(), null, 1));
+if (MISSING.size && !process.env.MEDIA_REMOTE) {
+  console.warn('\nmedia: ' + MISSING.size + ' image(s) still load from Cloudinary (run npm run media to copy them here):');
+  [...MISSING].forEach(u => console.warn('  ' + u));
+}
 console.log('\nOK - GC Windsor build complete:', products.items.length, 'products,', gallery.items.length, 'gallery images,', combos, 'live combinations');
