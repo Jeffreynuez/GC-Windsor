@@ -31,9 +31,26 @@ Run `npm run build` to regenerate the HTML.
 
 ## Media
 
-All images and video live on **Cloudinary** (cloud `dlgc3fj6w`, folder `gcwindsor/`).
-In the data files they are written as `CDN:gcwindsor/<public_id>`; `build.js`
-expands that into a transformed delivery URL (`f_auto,q_auto` + sizing).
+Since December 2026 the site serves every image and video **from this repo**
+(`assets/media/`, on Vercel), not from Cloudinary. The shared Cloudinary free
+plan had run out of room once the client sites grew. The originals stay on
+Cloudinary (cloud `dlgc3fj6w`, folder `gcwindsor/`) as the source and backup.
+
+How it fits together:
+
+- In the data files media is still written as `CDN:gcwindsor/<public_id>`, and
+  `build.js` still works out the Cloudinary URL for each size it needs
+  (`f_auto,q_auto` + sizing). It then swaps that URL for the local copy listed in
+  `data/media.json`.
+- `npm run media` (`scripts/media.js`) makes those local copies. It lists every
+  URL the build uses plus the sizes `main.js` asks for (customizer layers at 800,
+  1200 and 1600; spin frames at 800 and 1200), downloads each original once
+  (no Cloudinary transformations), makes the same version with sharp (WebP,
+  or JPEG for the share image), and rewrites `data/media.json`. Videos are
+  copied as Cloudinary delivered them. It needs sharp: `npm i --no-save sharp`.
+- After a new upload through the CMS, the build lists any picture that still
+  loads from Cloudinary. Run `npm run media`, then `npm run build`, and commit
+  `assets/media/` and `data/media.json`.
 
 The hero autoplays `gcwindsor/video/hero-promo-1080` — silent, looping, with a
 720p source swapped in under 860px and a poster frame so nothing flashes.
@@ -55,7 +72,7 @@ the same ring as a menu). Designs marked `coming-soon` are listed under the pane
 The words on the rings are `rings` in `swapper.json` (CMS: Press and hold rings).
 
 12 knots × 6 ties = **72 combinations**. Adding a new knot or tie is a new entry in
-`swapper.json` plus its PNG on Cloudinary — no code changes.
+`swapper.json` plus its PNG on Cloudinary, then `npm run media` — no code changes.
 
 ## Sales are PAUSED
 
