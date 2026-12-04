@@ -57,19 +57,43 @@
   }
 
   /* ============================================================
-     THE CUSTOMIZER — layered PNGs over the base photo.
-     Swatch buttons are server-rendered; this wires the crossfade.
+     THE CUSTOMIZER: press and hold on the photo (December 2026).
+
+     Jeffrey, 3 Dec 2026: "apply the same UI features we created for the
+     Emmanuel swapper to my GC Windsor swapper". The options now live on the
+     photograph, the way Emmanuel's Build your look works: press and hold the
+     knot or the tie and its choices bloom round the finger. The knot opens in
+     two steps, Solid and Two-tone first; slide onto one and its colors sprout
+     out of it, starting where the finger is. The tie's colors open at once.
+     When a second knot or tie design goes on sale, the first step becomes the
+     designs instead, with no code change. Slide round to a color: it grows and
+     pushes its neighbours along the ring, each smaller than the last, and the
+     photo wears it at once. Let go to keep it; let go well away from the ring
+     to leave it as it was; slide back to the middle and the colors fold back
+     into their group. A quick tap only shows the dots and a short tip.
+
+     The swatch rows, the design tabs and the drag-across-the-photo scrub are
+     gone (press and hold took the photo over). Keyboard and screen reader
+     users get a button on each piece (the dots, always shown while one has
+     focus) that opens the same ring as a menu: arrows move, Enter chooses,
+     Escape steps back and then closes.
+
+     The photo is still the base plus one knot layer and one tie layer, all
+     sharing the 7010 x 4674 frame. Which piece is under a finger comes from
+     those layers' own transparency, read once at a small size; the same grid
+     places the dots. Every circle in a ring runs on springs (place, size,
+     fade); reduced motion places them at once.
      ============================================================ */
   function initCustomizer() {
     var root = $('[data-customizer]');
-    if (!root || !GCW.customizer) return;
+    if (!root || !GCW.customizer || !window.Uint8Array || !window.Promise) return;
     var cfg = GCW.customizer;
+    var W = cfg.rings || {};
     var types = cfg.types || [];
     if (!types.length) return;
 
     var typeById = {};
     types.forEach(function (t) { typeById[t.id] = t; });
-    var typeIndex = function (t) { return types.indexOf(t); };
     function partKeyOf(typeKey) { return typeKey.replace(/s$/, ''); }   /* 'knots' -> 'knot' */
     function firstAvailable(t) { for (var i = 0; i < t.designs.length; i++) if (t.designs[i].status === 'available') return t.designs[i]; return t.designs[0]; }
     function designById(t, id) { for (var i = 0; i < t.designs.length; i++) if (t.designs[i].id === id) return t.designs[i]; return null; }
@@ -80,144 +104,116 @@
       return 'linear-gradient(135deg, ' + cols[0] + ' 0 50%, ' + cols[1] + ' 50% 100%)';
     }
 
-    /* state per type: selDesignId = tab currently shown; appDesignId/appColorId
-       = what is actually applied to the model (always an AVAILABLE design). */
+    /* state per type: the design and color the model wears (always an available design) */
     var state = {};
     types.forEach(function (t) {
       var avail = firstAvailable(t);
       var defId = t.id === 'knots' ? cfg.defaultKnotColor : cfg.defaultTieColor;
       var col = colorById(avail, defId) || (avail.colors && avail.colors[0]) || null;
-      state[t.id] = { selDesignId: avail.id, appDesignId: avail.id, appColorId: col ? col.id : null };
+      state[t.id] = { appDesignId: avail.id, appColorId: col ? col.id : null };
     });
+    function wearing(typeKey) {
+      var t = typeById[typeKey], st = state[typeKey], d = designById(t, st.appDesignId);
+      return { t: t, d: d, c: colorById(d, st.appColorId) };
+    }
 
-    /* ---- stage: base + two <img> per part + gleam + horizontal-blur filters ---- */
+    /* The layers come at the width this screen needs (they are 7010 px wide at
+       the source): 800, 1200 or the full 1600. */
+    var frameW = Math.min(1600, (root.getBoundingClientRect().width || 1200) * (window.devicePixelRatio || 1));
+    var WIDTH = frameW <= 800 ? 800 : frameW <= 1200 ? 1200 : 1600;
+    function size(src) { return src ? src.replace(/w_1600/, 'w_' + WIDTH) : src; }
+
+    /* ---- stage: base + two <img> per part + the dots ---- */
     var stage = $('[data-cz-stage]', root);
     stage.innerHTML =
-      '<div class="cz__frame">' +
+      '<div class="cz__frame" data-cz-frame>' +
         '<img class="cz__base" data-cz-base alt="" src="' + (cfg.base || '') + '">' +
-        '<img class="cz__layer" data-cz-tie-a alt=""><img class="cz__layer" data-cz-tie-b alt="">' +
-        '<img class="cz__layer" data-cz-knot-a alt=""><img class="cz__layer" data-cz-knot-b alt="">' +
-        '<span class="cz__gleam" data-cz-gleam></span>' +
-      '</div>' +
-      '<svg class="cz__filters" width="0" height="0" aria-hidden="true" focusable="false">' +
-        '<filter id="czBlurKnot" x="-30%" y="-10%" width="160%" height="120%"><feGaussianBlur data-cz-blur="knot" in="SourceGraphic" stdDeviation="0 0"></feGaussianBlur></filter>' +
-        '<filter id="czBlurTie" x="-30%" y="-10%" width="160%" height="120%"><feGaussianBlur data-cz-blur="tie" in="SourceGraphic" stdDeviation="0 0"></feGaussianBlur></filter>' +
-      '</svg>';
+        '<img class="cz__layer" data-cz-tie-a alt="" crossorigin="anonymous"><img class="cz__layer" data-cz-tie-b alt="" crossorigin="anonymous">' +
+        '<img class="cz__layer" data-cz-knot-a alt="" crossorigin="anonymous"><img class="cz__layer" data-cz-knot-b alt="" crossorigin="anonymous">' +
+        '<div class="cz__spots" data-cz-spots></div>' +
+      '</div>';
+    var frame = $('[data-cz-frame]', stage);
+    var spotsEl = $('[data-cz-spots]', stage);
+    var live = $('[data-cz-live]', root);
 
     var PART = {
-      knot: { a: '[data-cz-knot-a]', b: '[data-cz-knot-b]', blur: stage.querySelector('[data-cz-blur="knot"]') },
-      tie:  { a: '[data-cz-tie-a]',  b: '[data-cz-tie-b]',  blur: stage.querySelector('[data-cz-blur="tie"]') }
+      knot: { a: '[data-cz-knot-a]', b: '[data-cz-knot-b]' },
+      tie:  { a: '[data-cz-tie-a]',  b: '[data-cz-tie-b]' }
     };
-
-    function setBlur(node, px) { if (node) node.setAttribute('stdDeviation', (px > 0 ? px.toFixed(2) : '0') + ' 0'); }
     function resetLayer(el) {
-      el.classList.remove('is-on', 'is-anim', 'is-fade');
-      el.style.transition = ''; el.style.transform = ''; el.style.opacity = ''; el.style.filter = ''; el.style.zIndex = '';
+      el.classList.remove('is-on', 'is-fade');
+      el.style.transition = ''; el.style.opacity = ''; el.style.zIndex = '';
     }
 
-    /* selecting a color CROSSFADES: the old layer holds still underneath while
-       the new one fades in on top — the same quiet dissolve as the drag scrub,
-       no sliding, no motion blur. */
-    function swap(partKey, src, animate) {
-      var P = PART[partKey];
-      var a = $(P.a, stage), b = $(P.b, stage);
-      if (!src) { resetLayer(a); resetLayer(b); setBlur(P.blur, 0); return; }
+    /* ---- the layer images, decoded once and kept ---- */
+    var IMG = {};
+    function image(src) {
+      if (IMG[src]) return IMG[src];
+      IMG[src] = new Promise(function (ok, no) {
+        var im = new Image();
+        im.crossOrigin = 'anonymous';
+        im.decoding = 'async';
+        im.onload = function () { var go = function () { ok(im); }; if (im.decode) im.decode().then(go, go); else go(); };
+        im.onerror = no;
+        im.src = src;
+      });
+      IMG[src].then(function (im) { IMG[src].im = im; }, function () { /* a missing layer is just not drawn */ });
+      return IMG[src];
+    }
+    function ready(src) { return !!(IMG[src] && IMG[src].im); }
+    function srcOf(typeKey, s) {
+      var t = typeById[typeKey], st = s || state[typeKey], d = designById(t, st.appDesignId), c = colorById(d, st.appColorId);
+      return c ? size(c.img) : null;
+    }
 
-      var incoming = a.classList.contains('is-on') ? b : a;
-      var outgoing = a.classList.contains('is-on') ? a : b;
-      if (incoming.getAttribute('src') === src && incoming.classList.contains('is-on')) return;
-
-      var probe = new Image();
-      probe.onload = function () {
-        incoming.src = src;
-
-        if (!animate || reduceMotion) {
-          resetLayer(outgoing);
-          incoming.classList.remove('is-anim', 'is-fade');
-          incoming.style.transition = ''; incoming.style.transform = ''; incoming.style.opacity = ''; incoming.style.filter = '';
-          incoming.classList.add('is-on');
+    /* Show a layer at once, with no fade: the hidden one of the pair takes the
+       new picture and swaps in only once it is decoded, so the old color never
+       blinks out. A choice made with a fade (the first paint, a keyboard
+       choice) crossfades the same pair. */
+    function paint(partKey, src, fade) {
+      var P = PART[partKey], a = $(P.a, stage), b = $(P.b, stage);
+      if (!src) { resetLayer(a); resetLayer(b); return; }
+      var on = a.classList.contains('is-on') ? a : (b.classList.contains('is-on') ? b : null);
+      if (on && on.getAttribute('src') === src) return;
+      var next = on === a ? b : a;
+      next.setAttribute('src', src);
+      var go = function () {
+        if (next.getAttribute('src') !== src) return;   /* a newer choice came in */
+        if (fade && on && !reduceMotion) {
+          next.style.transition = 'none'; next.style.opacity = '0'; next.style.zIndex = '2';
+          on.style.zIndex = '1';
+          next.classList.add('is-on');
+          void next.offsetWidth;
+          next.style.transition = ''; next.style.opacity = '1';
+          setTimeout(function () { if (next.getAttribute('src') === src) { next.style.opacity = ''; next.style.zIndex = ''; resetLayer(on); } }, 320);
           return;
         }
-
-        /* WAIT for the layer to actually hold the new bitmap before showing
-           it — an <img> keeps painting its previous image until the new src
-           is decoded, which is what caused the old color to flash for a
-           frame at the start of the fade. */
-        var begin = function () {
-          if (incoming.getAttribute('src') !== src) return;   /* superseded by a newer selection */
-          outgoing.style.zIndex = '1';
-          incoming.style.zIndex = '2';
-          incoming.classList.remove('is-anim', 'is-fade');
-          incoming.style.transition = 'none'; incoming.style.transform = ''; incoming.style.filter = '';
-          incoming.style.opacity = '0';
-          incoming.classList.add('is-on');
-          outgoing.classList.remove('is-anim', 'is-fade');
-          outgoing.style.transition = 'none'; outgoing.style.opacity = '1';
-          void incoming.offsetWidth;
-
-          /* a quick TRUE dissolve: the old color fades OUT as the new one
-             fades in — the old one never lingers underneath. */
-          requestAnimationFrame(function () {
-            incoming.classList.add('is-fade');
-            outgoing.classList.add('is-fade');
-            incoming.style.transition = ''; incoming.style.opacity = '1';
-            outgoing.style.transition = ''; outgoing.style.opacity = '0';
-            var settled = false;
-            var done = function (e) {
-              if (settled) return;
-              if (e && e.propertyName && e.propertyName !== 'opacity') return;
-              settled = true;
-              incoming.removeEventListener('transitionend', done);
-              incoming.classList.remove('is-fade');
-              incoming.style.opacity = ''; incoming.style.zIndex = '';
-              resetLayer(outgoing);
-            };
-            incoming.addEventListener('transitionend', done);
-            setTimeout(done, 450);   /* safety: settle even if transitionend is swallowed */
-          });
-        };
-        if (incoming.decode) incoming.decode().then(begin, begin);
-        else begin();
+        next.style.transition = 'none';
+        if (on) { on.style.transition = 'none'; }
+        next.classList.add('is-on');
+        if (on) { resetLayer(on); on.style.transition = 'none'; }
+        requestAnimationFrame(function () { next.style.transition = ''; if (on) { on.style.transition = ''; } });
       };
-      probe.src = src;
+      if (next.decode) next.decode().then(go, go); else go();
     }
-
-    /* ---- paint the model from applied state ---- */
-    function applyStage(onlyPart, instant) {
-      var animate = !!onlyPart && !instant;
-      types.forEach(function (t) {
-        var pk = partKeyOf(t.id);
-        if (onlyPart && onlyPart !== pk) return;
-        var st = state[t.id];
-        var d = designById(t, st.appDesignId);
-        var c = colorById(d, st.appColorId);
-        swap(pk, c ? c.img : null, animate);
-      });
+    function applyStage(fade) {
+      types.forEach(function (t) { paint(partKeyOf(t.id), srcOf(t.id), fade); });
       updatePanel();
     }
 
+    /* ---- the panel: what he wears, the shop link, the count ---- */
     function updatePanel() {
-      var kt = typeById['knots'], tt = typeById['ties'];
-      var ks = state['knots'], ts = state['ties'];
-      var kd = designById(kt, ks.appDesignId), kc = colorById(kd, ks.appColorId);
-      var td = designById(tt, ts.appDesignId), tc = colorById(td, ts.appColorId);
-      var kn = $('[data-cz-knotname]', root), tn = $('[data-cz-tiename]', root);
+      var k = wearing('knots'), t = wearing('ties');
       var cb = $('[data-cz-combo]', root), cnt = $('[data-cz-count]', root);
-      if (kn) kn.textContent = kc ? kc.name : '';
-      if (tn) tn.textContent = tc ? tc.name : '';
-      if (cb) cb.textContent =
-        (kd ? kd.label : '') + ' · ' + (kc ? kc.name : '') + ' knot — ' +
-        (td ? td.label : '') + ' · ' + (tc ? tc.name : '') + ' tie';
-
-      if (cnt) {
-        var knotN = availColorCount(kt), tieN = availColorCount(tt);
-        cnt.innerHTML = '<em>' + (knotN * tieN) + '</em> combinations available today — more designs coming.';
-      }
-
+      var said = (k.d ? k.d.label : '') + ' · ' + (k.c ? k.c.name : '') + ' knot, ' +
+        (t.d ? t.d.label : '') + ' · ' + (t.c ? t.c.name : '') + ' tie';
+      if (cb) cb.textContent = said;
+      if (cnt) cnt.innerHTML = '<em>' + (availColorCount(k.t) * availColorCount(t.t)) + '</em> combinations available today. More designs coming.';
       var cta = $('[data-cz-cta]', root);
       if (cta && cfg.products) {
-        var exact = cfg.products.filter(function (p) { return p.knot === ks.appColorId && p.tie === ts.appColorId; })[0];
-        var near = cfg.products.filter(function (p) { return p.knot === ks.appColorId; })[0];
+        var ks = state.knots.appColorId, ts = state.ties.appColorId;
+        var exact = cfg.products.filter(function (p) { return p.knot === ks && p.tie === ts; })[0];
+        var near = cfg.products.filter(function (p) { return p.knot === ks; })[0];
         var hit = exact || near;
         cta.setAttribute('href', hit ? '/product/' + hit.slug : '/shop');
       }
@@ -227,149 +223,698 @@
       t.designs.forEach(function (d) { if (d.status === 'available') n += (d.colors ? d.colors.length : 0); });
       return n;
     }
+    function announce(text) { if (live) { live.textContent = ''; setTimeout(function () { live.textContent = text; }, 30); } }
 
-    /* ---- render level-2 tabs + level-3 colors (data-driven, any count) ---- */
-    function renderType(t) {
-      renderTabs(t);
-      renderOpts(t);
+    /* ---------- which piece is where ----------
+       Each layer's coverage on a small grid (a 39th of the source), read once
+       per picture. The tie is drawn first and the knot over it. */
+    var GW = 180, GH = 120, PIECE = { 1: 'knots', 2: 'ties' }, G_OF = { knots: 1, ties: 2 };
+    var grid = null, ALPHA = {};
+    function alphaOf(src) {
+      if (ALPHA[src]) return ALPHA[src];
+      if (!grid) { grid = document.createElement('canvas'); grid.width = GW; grid.height = GH; }
+      var x = grid.getContext('2d', { willReadFrequently: true });
+      x.clearRect(0, 0, GW, GH);
+      try {
+        x.drawImage(IMG[src].im, 0, 0, GW, GH);
+        var d = x.getImageData(0, 0, GW, GH).data, a = new Uint8Array(GW * GH);
+        for (var i = 0; i < a.length; i++) a[i] = d[i * 4 + 3];
+        ALPHA[src] = a;
+      } catch (err) { ALPHA[src] = new Uint8Array(GW * GH); }
+      return ALPHA[src];
     }
-    function renderTabs(t) {
-      var el = root.querySelector('[data-cz-designs="' + t.id + '"]');
-      var st = state[t.id];
-      el.innerHTML = '';
-      t.designs.forEach(function (d, di) {
-        var b = document.createElement('button');
-        b.type = 'button';
-        b.className = 'cz__tab' + (d.status !== 'available' ? ' cz__tab--soon' : '') + (d.id === st.selDesignId ? ' is-active' : '');
-        b.setAttribute('data-design', d.id);
-        b.setAttribute('data-edit-item', 'swapper.json#types.' + typeIndex(t) + '.designs#' + di);
-        b.innerHTML = '<span class="cz__tab-l">' + d.label + '</span>' +
-          (d.status !== 'available' ? '<span class="cz__tab-soon">Soon</span>' : '');
-        b.addEventListener('click', function () { selectDesign(t.id, d.id); });
-        el.appendChild(b);
+    /* a chamfer distance pass: for every cell, the nearest piece and how far it is */
+    function nearest(ids) {
+      var n = GW * GH, d = new Float32Array(n), lab = new Uint8Array(n), x, y, i, BIG = 1e6;
+      for (i = 0; i < n; i++) { if (ids[i]) { d[i] = 0; lab[i] = ids[i]; } else { d[i] = BIG; } }
+      function relax(i, j, w) { if (d[j] + w < d[i]) { d[i] = d[j] + w; lab[i] = lab[j]; } }
+      for (y = 0; y < GH; y++) for (x = 0; x < GW; x++) {
+        i = y * GW + x;
+        if (x > 0) relax(i, i - 1, 1);
+        if (y > 0) { relax(i, i - GW, 1); if (x > 0) relax(i, i - GW - 1, 1.4); if (x < GW - 1) relax(i, i - GW + 1, 1.4); }
+      }
+      for (y = GH - 1; y >= 0; y--) for (x = GW - 1; x >= 0; x--) {
+        i = y * GW + x;
+        if (x < GW - 1) relax(i, i + 1, 1);
+        if (y < GH - 1) { relax(i, i + GW, 1); if (x < GW - 1) relax(i, i + GW + 1, 1.4); if (x > 0) relax(i, i + GW - 1, 1.4); }
+      }
+      return { d: d, lab: lab };
+    }
+    /* where a piece's dot goes: its point farthest from anything else, so it sits well inside it */
+    function anchors(ids) {
+      var out = {};
+      [1, 2].forEach(function (g) {
+        var only = new Uint8Array(GW * GH), i;
+        for (i = 0; i < only.length; i++) only[i] = ids[i] === g ? 0 : 1;
+        var r = nearest(only), best = -1, bi = -1;
+        for (i = 0; i < only.length; i++) if (!only[i] && r.d[i] > best) { best = r.d[i]; bi = i; }
+        if (bi > -1) out[g] = [((bi % GW) + 0.5) / GW, (Math.floor(bi / GW) + 0.5) / GH];
+      });
+      return out;
+    }
+    var cur = null;
+    function record() {
+      var ids = new Uint8Array(GW * GH);
+      ['ties', 'knots'].forEach(function (k) {
+        var src = srcOf(k);
+        if (!src || !ready(src)) return;
+        var a = alphaOf(src), g = G_OF[k];
+        for (var i = 0; i < ids.length; i++) if (a[i] > 110) ids[i] = g;
+      });
+      cur = { ids: ids, near: nearest(ids), at: anchors(ids) };
+    }
+
+    /* the first paint: the layers decoded, then the grid, the dots and the panel */
+    function render() {
+      var srcs = types.map(function (t) { return srcOf(t.id); }).filter(Boolean);
+      Promise.all(srcs.map(function (s) { return image(s).catch(function () { return null; }); })).then(function () {
+        applyStage(false);
+        record();
+        root.classList.add('is-live');
+        spots();
       });
     }
-    function renderOpts(t) {
-      var el = root.querySelector('[data-cz-colors="' + t.id + '"]');
-      var st = state[t.id];
-      var d = designById(t, st.selDesignId);
-      el.innerHTML = '';
 
-      if (!d || d.status !== 'available') {
-        var soon = document.createElement('div');
-        soon.className = 'cz__soon';
-        soon.innerHTML =
-          '<span class="cz__soon-k">Coming soon</span>' +
-          '<span class="cz__soon-n">' + (d ? d.label : '') + '</span>' +
-          '<span class="cz__soon-note">A new ' + (t.id === 'knots' ? 'knot' : 'tie') + ' for the house — join the list to hear first.</span>';
-        el.appendChild(soon);
+    /* ---------- the buttons on the photo ---------- */
+    function spotLabel(typeKey) {
+      var w = wearing(typeKey);
+      return (typeKey === 'knots' ? (W.knot || 'Knot') : (W.tie || 'Tie')) + ': ' + (w.c ? w.c.name : '');
+    }
+    function spots() {
+      if (!spotsEl || !cur) return;
+      var had = document.activeElement && document.activeElement._t && spotsEl.contains(document.activeElement) ? document.activeElement._t : null;
+      spotsEl.innerHTML = '';
+      ['knots', 'ties'].forEach(function (k) {
+        var p = cur.at[G_OF[k]];
+        if (!p) return;
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'cz__spot';
+        b.style.left = (p[0] * 100).toFixed(2) + '%';
+        b.style.top = (p[1] * 100).toFixed(2) + '%';
+        b.setAttribute('aria-haspopup', 'menu');
+        b.setAttribute('aria-label', spotLabel(k));
+        b._t = k;
+        spotsEl.appendChild(b);
+        if (had === k) b.focus({ preventScroll: true });
+      });
+    }
+
+    /* ---------- which piece is under a point ----------
+       Look round the point a little (a tie is thin under a finger), and if
+       nothing is there, take the nearest piece when it is close: on a phone
+       the knot is only a fingertip wide. */
+    function pick(clientX, clientY) {
+      if (!cur) return null;
+      var r = frame.getBoundingClientRect();
+      var fx = (clientX - r.left) / r.width, fy = (clientY - r.top) / r.height;
+      if (fx < 0 || fx > 1 || fy < 0 || fy > 1) return null;
+      var x0 = fx * GW, y0 = fy * GH, rad = Math.max(1.5, 12 * GW / r.width);
+      var score = { 1: 0, 2: 0 }, WEIGHT = { 1: 1.4, 2: 2 };
+      for (var dy = -rad; dy <= rad; dy += rad / 3) {
+        for (var dx = -rad; dx <= rad; dx += rad / 3) {
+          if (dx * dx + dy * dy > rad * rad) continue;
+          var x = Math.round(x0 + dx), y = Math.round(y0 + dy);
+          if (x < 0 || y < 0 || x >= GW || y >= GH) continue;
+          var g = cur.ids[y * GW + x];
+          if (g) score[g] += WEIGHT[g] * (dx || dy ? 1 : 3);
+        }
+      }
+      if (score[1] || score[2]) return score[1] >= score[2] ? PIECE[1] : PIECE[2];
+      var cx = Math.min(GW - 1, Math.floor(x0)), cy = Math.min(GH - 1, Math.floor(y0)), ci = cy * GW + cx;
+      var reach = Math.max(30, 0.1 * r.height) * GW / r.width;   /* in grid cells */
+      return cur.near.lab[ci] && cur.near.d[ci] <= reach ? PIECE[cur.near.lab[ci]] : null;
+    }
+
+    /* ---------- the choices in a ring ---------- */
+    function colorOpt(t, d, c) {
+      var st = state[t.id];
+      return { kind: 'swatch', type: t.id, design: d.id, key: c.id, label: c.name, fill: swatchBg(c.colors), img: size(c.img),
+               current: st.appDesignId === d.id && st.appColorId === c.id };
+    }
+    /* a group: its colors, or the one color it stands for */
+    function category(key, label, fill, items) {
+      var c = { kind: 'cat', key: key, label: label, fill: fill, items: items || [], direct: null };
+      if (c.items.length === 1) { c.direct = c.items[0]; c.items = []; }
+      c.current = !!(c.direct && c.direct.current) || c.items.some(function (o) { return o.current; });
+      return c;
+    }
+    /* the fill shown on a group: the color he wears from it, else its first */
+    function face(items) { var o = items.filter(function (x) { return x.current; })[0] || items[0]; return o ? o.fill : ''; }
+    function options(typeKey) {
+      var t = typeById[typeKey], cats = [], flat = null;
+      var title = typeKey === 'knots' ? (W.knot || 'Knot') : (W.tie || 'Tie');
+      var avail = t.designs.filter(function (d) { return d.status === 'available' && d.colors && d.colors.length; });
+      if (avail.length > 1) {
+        /* more than one design on sale: the designs come first */
+        avail.forEach(function (d) {
+          var items = d.colors.map(function (c) { return colorOpt(t, d, c); });
+          cats.push(category(d.id, d.label, face(items), items));
+        });
+      } else if (avail.length === 1) {
+        /* one design: its solid colors and its two-tone ones */
+        var d = avail[0], solid = [], two = [];
+        d.colors.forEach(function (c) { ((c.colors || []).length > 1 ? two : solid).push(colorOpt(t, d, c)); });
+        if (solid.length && two.length) {
+          cats.push(category('solid', W.solid || 'Solid', face(solid), solid));
+          cats.push(category('two', W.twoTone || 'Two-tone', face(two), two));
+        } else { flat = solid.concat(two); }
+      }
+      if (!flat && cats.length === 1 && cats[0].items.length) { flat = cats[0].items; cats = []; }
+      var all = flat ? flat.slice() : [];
+      cats.forEach(function (c) { if (c.direct) all.push(c.direct); all = all.concat(c.items); });
+      return { title: title, t: typeKey, cats: cats, flat: flat || null, all: all };
+    }
+    /* the layers of every choice in a ring start loading as it opens */
+    function warm(list) { list.forEach(function (o) { if (o.img) image(o.img).catch(function () {}); }); }
+    var warmedAll = false;
+    function warmAll() {
+      if (warmedAll) return;
+      warmedAll = true;
+      types.forEach(function (t) { warm(options(t.id).all); });
+    }
+
+    /* ---------- the rings ---------- */
+    var ring = null;
+    var small = window.matchMedia('(max-width: 719px)');
+    function dims() {
+      var s = small.matches;
+      return { B: s ? 58 : 64, cat: s ? 46 : 50, mid: s ? 50 : 54, max: s ? 58 : 64, min: s ? 20 : 22, even: s ? 34 : 36,
+               gap: s ? 8 : 9, Rc: s ? 62 : 68, Ri: s ? 82 : 92, back: s ? 30 : 34 };
+    }
+    var TAU = Math.PI * 2;
+    function adiff(a, b) { var d = (a - b) % TAU; if (d > Math.PI) d -= TAU; if (d < -Math.PI) d += TAU; return d; }
+    function cdist(i, j, n) { var d = Math.abs(i - j) % n; return Math.min(d, n - d); }
+
+    /* springs: stiffness, damping. Places settle with a little give, sizes pop */
+    var SPR = { p: [540, 34], s: [640, 27], a: [420, 41] };
+    function spring(v) { return { x: v, v: 0, to: v }; }
+    function stepS(s, k, dt) {
+      var f = k[0] * (s.to - s.x) - k[1] * s.v;
+      s.v += f * dt; s.x += s.v * dt;
+      if (Math.abs(s.to - s.x) < 0.02 && Math.abs(s.v) < 0.02) { s.x = s.to; s.v = 0; return false; }
+      return true;
+    }
+    var looping = false, lastT = 0;
+    function kick() { if (!looping) { looping = true; lastT = performance.now(); requestAnimationFrame(tick); } }
+    function tick(now) {
+      if (!ring) { looping = false; return; }
+      var dt = Math.min(0.034, Math.max(0.001, (now - lastT) / 1000)), busy = false;
+      lastT = now;
+      ring.nodes.forEach(function (n) {
+        if (n.pend && now >= n.at) { set(n, n.pend); n.pend = null; }
+        if (n.pend) busy = true;
+        if (stepS(n.x, SPR.p, dt)) busy = true;
+        if (stepS(n.y, SPR.p, dt)) busy = true;
+        if (stepS(n.s, SPR.s, dt)) busy = true;
+        if (stepS(n.a, SPR.a, dt)) busy = true;
+        draw(n);
+      });
+      if (busy) requestAnimationFrame(tick); else looping = false;
+    }
+    function draw(n) {
+      var a = Math.max(0, Math.min(1, n.a.x));
+      n.el.style.transform = 'translate(' + n.x.x.toFixed(2) + 'px,' + n.y.x.toFixed(2) + 'px) scale(' + Math.max(0.01, n.s.x).toFixed(4) + ')';
+      n.el.style.opacity = a.toFixed(3);
+      /* a faded circle can't be pressed or read out, but stays focusable for the keyboard */
+      var gone = a < 0.3;
+      if (n.gone !== gone) { n.gone = gone; n.el.style.pointerEvents = gone ? 'none' : ''; if (gone) n.el.setAttribute('aria-hidden', 'true'); else n.el.removeAttribute('aria-hidden'); }
+    }
+    function set(n, t) {
+      if (t.x != null) n.x.to = t.x;
+      if (t.y != null) n.y.to = t.y;
+      if (t.s != null) n.s.to = t.s;
+      if (t.a != null) n.a.to = t.a;
+      if (reduceMotion) { [n.x, n.y, n.s, n.a].forEach(function (s) { s.x = s.to; s.v = 0; }); draw(n); }
+    }
+    /* send a circle somewhere: x, y from the middle, d its size in px, a its fade, after delay ms */
+    function aim(n, x, y, d, a, delay) {
+      var t = { x: x, y: y, s: d == null ? null : d / ring.D.B, a: a };
+      if (delay > 0 && !reduceMotion) { n.pend = t; n.at = performance.now() + delay; } else { n.pend = null; set(n, t); }
+      kick();
+    }
+
+    function circle(o) {
+      var cls = 'cz-ring__o cz-ring__o--' + o.kind + (o.current ? ' is-current' : '');
+      var b = el('button', cls);
+      b.type = 'button';
+      b.tabIndex = -1;
+      if (o.kind === 'cat' && !o.direct) { b.setAttribute('role', 'menuitem'); b.setAttribute('aria-haspopup', 'true'); }
+      else { b.setAttribute('role', 'menuitemradio'); b.setAttribute('aria-checked', String(!!(o.direct ? o.direct.current : o.current))); }
+      b.setAttribute('aria-label', o.label);
+      b.style.background = o.fill || '';
+      if (o.kind === 'cat') b.appendChild(el('span', 'cz-ring__cl')).textContent = o.label;
+      var n = { o: o, el: b, x: spring(0), y: spring(0), s: spring(0.2), a: spring(0), pend: null, at: 0 };
+      o.el = b; o.node = n;
+      draw(n);
+      return n;
+    }
+    function add(n) { ring.nodes.push(n); ring.layer.appendChild(n.el); }
+
+    function catSpot(c) { var k = ring.spec.cats.indexOf(c), n = ring.spec.cats.length; return -Math.PI / 2 + (k / n) * TAU; }
+    /* the sizes round the ring, counted from the color under the finger */
+    function taper(n, D) {
+      var hi = D.max, lo = D.min, half = n / 2, s = [];
+      for (var r = 0; r < n; r++) { var k = Math.min(r, n - r) / half; s.push(lo + (hi - lo) * Math.pow(Math.max(0, 1 - k), 1.35)); }
+      return s;
+    }
+    function radius(n, D) {
+      var s = taper(n, D), sum = 0;
+      s.forEach(function (x) { sum += x + D.gap; });
+      return Math.max(D.Ri, sum / TAU, (n * (D.even + D.gap)) / TAU);
+    }
+    function itemsOf() { return ring.open ? ring.open.items : ring.spec.flat; }
+    /* lay the colors out: the one under the finger (h) at its own place, the others pushed along both
+       ways, each the size its distance from h gives; with nothing under the finger, all even */
+    function layItems(h, delayOf) {
+      var items = itemsOf(), n = items.length, D = ring.D, R = ring.R, a0 = ring.a0;
+      if (h == null) {
+        items.forEach(function (o, i) {
+          var a = a0 + (i / n) * TAU;
+          aim(o.node, Math.cos(a) * R, Math.sin(a) * R, D.even, 1, delayOf ? delayOf(i) : 0);
+        });
         return;
       }
-
-      var di = t.designs.indexOf(d);
-      var row = document.createElement('div');
-      row.className = 'cz__row';
-      d.colors.forEach(function (c, ci) {
-        var active = (c.id === st.appColorId && st.selDesignId === st.appDesignId);
-        var b = document.createElement('button');
-        b.type = 'button';
-        b.className = 'sw' + (active ? ' is-active' : '');
-        b.setAttribute('data-color', c.id);
-        b.setAttribute('aria-label', c.name);
-        b.setAttribute('data-edit-item', 'swapper.json#types.' + typeIndex(t) + '.designs.' + di + '.colors#' + ci);
-        b.innerHTML = '<span class="sw__dot" style="background:' + swatchBg(c.colors) + '"></span><span class="sw__tip">' + c.name + '</span>';
-        b.addEventListener('click', function () { selectColor(t.id, c.id); });
-        row.appendChild(b);
+      var sz = taper(n, D), arc = [], sum = 0, i, k;
+      for (i = 0; i < n; i++) { k = (i - h + n) % n; arc[i] = sz[k] + D.gap; sum += arc[i]; }
+      var ang = [], ah = a0 + (h / n) * TAU, cw = ah;
+      ang[h] = ah;
+      for (k = 1; k < n; k++) {
+        i = (h + k) % n; var p = (h + k - 1) % n;
+        cw += ((arc[p] + arc[i]) / 2) / sum * TAU; ang[i] = cw;
+      }
+      items.forEach(function (o, j) {
+        aim(o.node, Math.cos(ang[j]) * R, Math.sin(ang[j]) * R, sz[cdist(j, h, n)], 1, delayOf ? delayOf(j) : 0);
       });
-      el.appendChild(row);
+    }
+    function layCats(hot, delayOf) {
+      var D = ring.D;
+      ring.spec.cats.forEach(function (c, k) {
+        var a = catSpot(c);
+        aim(c.node, Math.cos(a) * D.Rc, Math.sin(a) * D.Rc, D.cat * (c === hot ? 1.16 : 1), 1, delayOf ? delayOf(k) : 0);
+      });
     }
 
-    function selectDesign(typeKey, designId) {
-      var t = typeById[typeKey], st = state[typeKey];
-      st.selDesignId = designId;
-      var d = designById(t, designId);
-      if (d && d.status === 'available') {
-        var keep = colorById(d, st.appColorId);
-        var col = keep || d.colors[0];
-        var changed = (st.appDesignId !== designId) || (st.appColorId !== (col ? col.id : null));
-        st.appDesignId = designId;
-        st.appColorId = col ? col.id : null;
-        renderType(t);
-        if (changed) applyStage(partKeyOf(typeKey)); else updatePanel();
+    var layer = null;
+    function open(typeKey, x, y, mode, from) {
+      close(true);
+      var spec = options(typeKey), D = dims(), hasCats = spec.cats.length > 0;
+      if (!hasCats && (!spec.flat || !spec.flat.length)) return;
+      var maxR = spec.flat ? radius(spec.flat.length, D) : 0;
+      spec.cats.forEach(function (c) { if (c.items.length) maxR = Math.max(maxR, radius(c.items.length, D)); });
+      var ext = Math.max(hasCats ? D.Rc + D.cat / 2 + 24 : 0, maxR + D.max / 2) + 6;
+      var vw = window.innerWidth, vh = window.innerHeight, E = ext + 10;
+      /* keep the ring and its title clear of the site header */
+      var hdr = document.querySelector('[data-nav]'), hb = 0;
+      if (hdr) { var hr = hdr.getBoundingClientRect(); if (hr.bottom > 0 && getComputedStyle(hdr).position !== 'static') hb = hr.bottom; }
+      var cx = Math.min(Math.max(x, E + 6), vw - E - 6), cy = Math.min(Math.max(y, hb + E + 6), vh - E - 6);
+      if (vw < 2 * E + 12) cx = vw / 2;
+      var roomUp = cy - ext - 52 >= hb + 6, roomDown = cy + ext + 56 <= vh - 6;
+      if (!roomUp && !roomDown) { cy = Math.min(hb + ext + 58, vh - E - 6); roomUp = true; }
+
+      layer = el('div', 'cz-ring' + (mode === 'hold' ? ' is-hold' : ' is-sticky') + (reduceMotion ? ' is-still' : ''));
+      layer.setAttribute('role', 'menu');
+      layer.setAttribute('aria-label', spec.title);
+      layer.style.setProperty('--cx', cx + 'px');
+      layer.style.setProperty('--cy', cy + 'px');
+      layer.style.setProperty('--R', ext + 'px');
+      layer.style.setProperty('--B', D.B + 'px');
+      var back = el('div', 'cz-ring__back'); back.setAttribute('aria-hidden', 'true'); layer.appendChild(back);
+      var leash = el('div', 'cz-ring__leash'); layer.appendChild(leash);
+      var hub = el('div', 'cz-ring__hub'); layer.appendChild(hub);
+      var label = el('p', 'cz-ring__label' + (!roomUp ? ' is-below' : ''));
+      label.setAttribute('aria-hidden', 'true');
+      label.innerHTML = '<span class="cz-ring__k"></span><span class="cz-ring__v"></span>';
+      layer.appendChild(label);
+      document.body.appendChild(layer);
+      warm(spec.all);
+
+      ring = { t: typeKey, spec: spec, D: D, cx: cx, cy: cy, x0: x, y0: y, mode: mode, hot: null, hotCat: null, armed: mode !== 'hold',
+               level: hasCats ? 'cats' : 'items', open: null, R: 0, a0: -Math.PI / 2, nodes: [], layer: layer, label: label, leash: leash,
+               from: from || null, saved: Object.assign({}, state[typeKey]), backTimer: 0, focus: null };
+      if (hasCats) {
+        spec.cats.forEach(function (c) { add(circle(c)); });
+        /* the groups bloom out of the finger, one after another */
+        layCats(null, function (k) { return 30 + k * 45; });
       } else {
-        renderType(t);   /* coming-soon teaser; the model does not change */
+        spec.flat.forEach(function (o) { add(circle(o)); });
+        ring.R = radius(spec.flat.length, D);
+        var c0 = 0; spec.flat.forEach(function (o, i) { if (o.current) c0 = i; });
+        ring.a0 = -Math.PI / 2 - (c0 / spec.flat.length) * TAU;
+        layItems(null, function (i) { return 30 + cdist(i, c0, spec.flat.length) * 45; });
       }
+      setLabel(null);
+      requestAnimationFrame(function () { if (ring && ring.layer === layer) layer.classList.add('is-open'); });
+      if (mode === 'hold' && navigator.vibrate) { try { navigator.vibrate(8); } catch (err) { /* fine */ } }
+      if (mode !== 'hold') {
+        var first = hasCats ? (spec.cats.filter(function (c) { return c.current; })[0] || spec.cats[0]) : (spec.flat.filter(function (o) { return o.current; })[0] || spec.flat[0]);
+        focusOpt(first);
+      }
+      back.addEventListener('pointerdown', function (e) { e.preventDefault(); cancel(); });
+      layer.addEventListener('keydown', onKey);
+      layer.addEventListener('click', function (e) {
+        var b = e.target.closest('.cz-ring__o');
+        if (!b || !ring || ring.mode === 'hold') return;
+        var n = ring.nodes.filter(function (q) { return q.el === b; })[0];
+        if (n) activate(n.o);
+      });
+      layer.addEventListener('pointermove', function (e) {
+        if (!ring || ring.mode === 'hold' || e.pointerType === 'touch') return;
+        var b = e.target.closest('.cz-ring__o');
+        var n = b && ring.nodes.filter(function (q) { return q.el === b; })[0];
+        if (n && n.o.kind !== 'cat' && n.o !== ring.hot) hoverItem(n.o);
+        else if (n && n.o.kind === 'cat' && ring.level === 'cats' && n.o !== ring.hotCat) hoverCat(n.o);
+      });
     }
-    function selectColor(typeKey, colorId, instant) {
-      var st = state[typeKey];
-      if (st.appColorId === colorId && st.selDesignId === st.appDesignId) return;  /* clicking the active swatch does nothing */
-      st.appColorId = colorId;
-      st.appDesignId = st.selDesignId;
-      renderOpts(typeById[typeKey]);
-      applyStage(partKeyOf(typeKey), instant);
+
+    /* a group opens: it goes to the middle, the others fade, its colors sprout from the finger's side */
+    function openCat(c, ang) {
+      if (!ring || !c.items.length) return;
+      clearTimeout(ring.backTimer); ring.backTimer = 0;
+      var D = ring.D, n = c.items.length;
+      if (ring.hotCat) ring.hotCat.el.classList.remove('is-hot');
+      ring.level = 'items'; ring.open = c; ring.hotCat = null;
+      if (!c.built) { c.items.forEach(function (o) { add(circle(o)); }); c.built = true; }
+      ring.R = radius(n, D);
+      var start = 0;
+      c.items.forEach(function (o, i) { if (o.current) start = i; });
+      ring.a0 = (ang == null ? catSpot(c) : ang) - (start / n) * TAU;
+      ring.layer.classList.add('is-deep');
+      c.el.classList.add('is-open-cat');
+      aim(c.node, 0, 0, D.mid, 1, 0);
+      ring.spec.cats.forEach(function (o) {
+        if (o === c) return;
+        var a = catSpot(o);
+        o.el.classList.remove('is-hot');
+        aim(o.node, Math.cos(a) * D.Rc * 0.55, Math.sin(a) * D.Rc * 0.55, D.cat * 0.4, 0, 0);
+      });
+      /* the colors start inside the group */
+      c.items.forEach(function (o) { o.node.pend = null; o.node.x.to = o.node.x.x = 0; o.node.y.to = o.node.y.x = 0; o.node.s.x = 0.15; o.node.a.x = 0; o.node.x.v = o.node.y.v = 0; });
+      ring.hot = null;
+      layItems(start, function (i) { return 70 + cdist(i, start, n) * 42; });
+      /* the color on the finger's side is lit and worn at once */
+      setHot(c.items[start]);
+      setLabel(c.items[start]);
+      preview(c.items[start]);
+      if (ring.mode !== 'hold') focusOpt(c.items[start], true);
+      if (ring.mode === 'hold' && navigator.vibrate) { try { navigator.vibrate(6); } catch (err) { /* fine */ } }
+    }
+    /* back to the groups: the colors fold back in turn, then the others grow out */
+    function closeCat() {
+      if (!ring || !ring.open) return;
+      var c = ring.open, n = c.items.length, D = ring.D;
+      var h = ring.hot ? c.items.indexOf(ring.hot) : 0, far = Math.floor(n / 2);
+      c.items.forEach(function (o, i) { aim(o.node, 0, 0, D.min * 0.5, 0, (far - cdist(i, h < 0 ? 0 : h, n)) * 32); });
+      var wait = far * 32 + 90;
+      ring.level = 'cats'; ring.open = null;
+      ring.layer.classList.remove('is-deep');
+      c.el.classList.remove('is-open-cat');
+      setHot(null);
+      preview(null);
+      var ks = ring.spec.cats.indexOf(c);
+      layCats(null, function (k) { return k === ks ? wait - 40 : wait + cdist(k, ks, ring.spec.cats.length) * 45; });
+      if (ring.mode !== 'hold') focusOpt(c);
     }
 
-    /* ---- press & drag on the model to scrub colors ----
-       Drag horizontally over the stage: the UPPER half cycles the knot, the
-       LOWER half cycles the tie (mirrors where the knot and tie actually sit).
-       Every ~step of travel advances to the next color in that design, wrapping.
-       Uses instant swaps so the scrub feels direct. */
-    (function initDrag() {
-      var frame = stage.querySelector('.cz__frame');
-      if (!frame) return;
-      var STEP = 64;                       // px of drag per color change
-      var dragging = false, part = null, lastX = 0, acc = 0;
+    function setLabel(o) {
+      if (!ring) return;
+      var k = ring.label.firstChild, v = ring.label.lastChild;
+      k.textContent = ring.open ? ring.spec.title + ' · ' + ring.open.label : ring.spec.title;
+      if (!o) {
+        var w = wearing(ring.t);
+        v.textContent = w.c ? w.c.name : '';
+        return;
+      }
+      v.textContent = o.label;
+    }
+    /* what the photo shows while a color is under the finger */
+    function choose(o) { var st = state[o.type]; st.appDesignId = o.design; st.appColorId = o.key; }
+    function preview(o) {
+      if (!ring) return;
+      var t = ring.t;
+      state[t] = Object.assign({}, ring.saved);
+      if (o) choose(o);
+      var src = srcOf(t);
+      if (!src) return;
+      if (!ready(src)) {
+        /* not decoded yet: keep the photo as it is and show it when it lands */
+        var hot = o;
+        image(src).then(function () { if (ring && ring.hot === hot) preview(hot); }, function () {});
+        return;
+      }
+      paint(partKeyOf(t), src, false);
+    }
+    function setHot(o) {
+      if (ring.hot && ring.hot.el) ring.hot.el.classList.remove('is-hot');
+      ring.hot = o;
+      if (o && o.el) o.el.classList.add('is-hot');
+    }
+    function hoverItem(o) {
+      if (!ring || ring.hot === o) return;
+      var items = itemsOf();
+      setHot(o);
+      if (items && o && items.indexOf(o) >= 0) layItems(items.indexOf(o));
+      else if (items && !o) layItems(null);
+      if (o && ring.mode === 'hold' && navigator.vibrate) { try { navigator.vibrate(4); } catch (err) { /* fine */ } }
+      setLabel(o);
+      preview(o);
+    }
+    /* a group under the finger: lit; a one-color group is also worn */
+    function hoverCat(c) {
+      if (!ring || ring.hotCat === c) return;
+      if (ring.hotCat) ring.hotCat.el.classList.remove('is-hot');
+      ring.hotCat = c;
+      if (c) c.el.classList.add('is-hot');
+      layCats(c);
+      var o = c && c.direct ? c.direct : null;
+      if (o) o.el = c.el;
+      ring.hot = o;
+      setLabel(c ? (c.direct || c) : null);
+      preview(o);
+      if (c && ring.mode === 'hold' && navigator.vibrate) { try { navigator.vibrate(4); } catch (err) { /* fine */ } }
+    }
+    /* a click or Enter on a circle */
+    function activate(o) {
+      if (!ring) return;
+      if (o.kind === 'cat') {
+        if (o === ring.open) { closeCat(); return; }
+        if (o.items.length) { if (ring.open) return; openCat(o, null); return; }
+        hoverCat(o); commit(); return;
+      }
+      hoverItem(o); commit();
+    }
+    function focusOpt(o, quiet) {
+      if (!o || !ring) return;
+      ring.focus = o;
+      ring.nodes.forEach(function (n) { n.el.tabIndex = n.o === o ? 0 : -1; });
+      o.el.focus({ preventScroll: true });
+      if (quiet) return;
+      if (o.kind === 'cat') hoverCat(o); else hoverItem(o);
+    }
 
-      function colorsOf(typeKey) {
-        var t = typeById[typeKey], st = state[typeKey];
-        var d = designById(t, st.appDesignId);
-        return (d && d.status === 'available' && d.colors && d.colors.length > 1) ? d.colors : null;
+    /* the finger moved */
+    function track(x, y) {
+      if (!ring) return;
+      var D = ring.D, dx = x - ring.cx, dy = y - ring.cy, dist = Math.hypot(dx, dy), ang = Math.atan2(dy, dx);
+      if (!ring.armed) {
+        if (Math.hypot(x - ring.x0, y - ring.y0) < 10) return;
+        ring.armed = true;
       }
-      function cycle(typeKey, dir) {
-        var cols = colorsOf(typeKey); if (!cols) return;
-        var st = state[typeKey], idx = 0;
-        for (var i = 0; i < cols.length; i++) { if (cols[i].id === st.appColorId) { idx = i; break; } }
-        idx = (idx + dir + cols.length) % cols.length;
-        selectColor(typeKey, cols[idx].id, true);   // instant scrub
+      ring.leash.style.setProperty('--len', dist.toFixed(1) + 'px');
+      ring.leash.style.setProperty('--ang', ang.toFixed(3) + 'rad');
+      ring.layer.classList.add('is-armed');
+      if (ring.level === 'cats') {
+        var cats = ring.spec.cats, n = cats.length, best = null, bd = 9;
+        cats.forEach(function (c) { var d = Math.abs(adiff(ang, catSpot(c))); if (d < bd) { bd = d; best = c; } });
+        if (dist < D.Rc * 0.42 || dist > D.Rc + D.cat * 2.2 || bd > Math.PI / n + 0.15) { hoverCat(null); return; }
+        if (best.items.length && dist > D.Rc - D.cat * 0.45) { hoverCat(null); openCat(best, ang); return; }
+        hoverCat(best);
+        return;
       }
-      function partAt(clientY) {
-        var r = frame.getBoundingClientRect();
-        return (clientY - r.top) < r.height * 0.55 ? 'knots' : 'ties';
+      /* the colors */
+      if (ring.open && dist < D.back) {
+        if (!ring.backTimer) ring.backTimer = setTimeout(function () { if (ring) { ring.backTimer = 0; closeCat(); } }, 140);
+        return;
       }
-      function down(e) {
-        dragging = true; acc = 0; lastX = e.clientX;
-        part = partAt(e.clientY);
-        frame.classList.add('is-grabbing');
-        if (frame.setPointerCapture && e.pointerId != null) { try { frame.setPointerCapture(e.pointerId); } catch (_) {} }
-      }
-      function move(e) {
-        if (!dragging) return;
-        acc += (e.clientX - lastX); lastX = e.clientX;
-        var fired = false;
-        while (acc >= STEP) { cycle(part, 1); acc -= STEP; fired = true; }
-        while (acc <= -STEP) { cycle(part, -1); acc += STEP; fired = true; }
-        if (fired && e.cancelable) e.preventDefault();
-      }
-      function up() { dragging = false; frame.classList.remove('is-grabbing'); }
+      clearTimeout(ring.backTimer); ring.backTimer = 0;
+      var items = itemsOf(), m = items.length;
+      if (dist > ring.R + D.max * 1.1 || (!ring.open && dist < D.back)) { hoverItem(null); return; }
+      /* the nearest color by its even place, holding on to the lit one a little (no flicker between two) */
+      var step = TAU / m, rel = adiff(ang, ring.a0), idx = Math.round(((rel % TAU) + TAU) % TAU / step) % m;
+      var h = ring.hot ? items.indexOf(ring.hot) : -1;
+      if (h >= 0 && h !== idx && Math.abs(adiff(ang, ring.a0 + h * step)) < step * 0.62) idx = h;
+      hoverItem(items[idx]);
+    }
 
-      if (window.PointerEvent) {
-        frame.addEventListener('pointerdown', down);
-        window.addEventListener('pointermove', move, { passive: false });
-        window.addEventListener('pointerup', up);
-        window.addEventListener('pointercancel', up);
-      } else {
-        frame.addEventListener('mousedown', down);
-        window.addEventListener('mousemove', move);
-        window.addEventListener('mouseup', up);
+    function commit() {
+      if (!ring) return;
+      var o = ring.hot, from = ring.from, t = ring.t;
+      if (!o) { cancel(); return; }
+      /* the photo already shows it: keep it */
+      state[t] = Object.assign({}, ring.saved);
+      choose(o);
+      ring.layer.classList.add('is-chosen');
+      if (o.el) o.el.classList.add('is-picked');
+      if (o.node) aim(o.node, null, null, ring.D.max * 1.35, 0, 0);
+      else if (ring.hotCat) aim(ring.hotCat.node, null, null, ring.D.cat * 1.6, 0, 0);
+      announce(ring.spec.title + ': ' + o.label);
+      close(false);
+      paint(partKeyOf(t), srcOf(t), !ready(srcOf(t)));
+      var src = srcOf(t);
+      image(src).then(function () { record(); spots(); }, function () {});
+      updatePanel();
+      if (from && document.body.contains(from)) from.focus({ preventScroll: true });
+    }
+    function cancel() {
+      if (!ring) return;
+      var from = ring.from;
+      preview(null);
+      close(false);
+      updatePanel();
+      if (from && document.body.contains(from)) from.focus({ preventScroll: true });
+    }
+    function close(now) {
+      if (!ring) return;
+      var r = ring, l = r.layer;
+      clearTimeout(r.backTimer);
+      ring = null;
+      l.classList.remove('is-open');
+      l.classList.add('is-closing');
+      l.style.pointerEvents = 'none';
+      /* the last moves finish while it fades */
+      if (!now && !reduceMotion) {
+        var t0 = performance.now(), last = t0;
+        (function fin(t) {
+          var dt = Math.min(0.034, Math.max(0.001, (t - last) / 1000)); last = t;
+          r.nodes.forEach(function (n) { stepS(n.x, SPR.p, dt); stepS(n.y, SPR.p, dt); stepS(n.s, SPR.s, dt); stepS(n.a, SPR.a, dt); draw(n); });
+          if (t - t0 < 260) requestAnimationFrame(fin);
+        })(t0);
       }
-    })();
+      setTimeout(function () { if (l.parentNode) l.parentNode.removeChild(l); }, now || reduceMotion ? 0 : 280);
+    }
 
-    types.forEach(renderType);
-    applyStage();
+    function onKey(e) {
+      if (!ring) return;
+      var o = ring.focus || ring.hot;
+      if (e.key === 'Escape' || (e.key === 'Backspace' && ring.open)) {
+        e.preventDefault();
+        if (ring.open) closeCat(); else cancel();
+        return;
+      }
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (o) activate(o); return; }
+      var pool = ring.level === 'cats' ? ring.spec.cats : itemsOf();
+      if (!pool || !pool.length) return;
+      var i = Math.max(0, pool.indexOf(o)), n = pool.length;
+      if (e.key === 'ArrowRight' || e.key === 'ArrowDown' || (e.key === 'Tab' && !e.shiftKey)) { e.preventDefault(); focusOpt(pool[(i + 1) % n]); }
+      else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp' || (e.key === 'Tab' && e.shiftKey)) { e.preventDefault(); focusOpt(pool[(i - 1 + n) % n]); }
+    }
 
-    /* on small screens the design tabs + color rows become side-scrollers
-       (edge fades + arrows appear only in the direction that can scroll) */
-    $all('[data-cz-designs], [data-cz-colors]', root).forEach(makeHscroll);
+    /* ---------- the dots: only while someone is looking ----------
+       A mouse moving over the photo shows them, and they fade a moment after
+       it stops or leaves. On a phone a tap shows them for a few seconds. */
+    var dotTimer = 0;
+    function dots(on, ms) {
+      clearTimeout(dotTimer);
+      root.classList.toggle('is-dots', !!on);
+      if (on && ms) dotTimer = setTimeout(function () { root.classList.remove('is-dots'); }, ms);
+    }
+    var tip = null, tipTimer = 0;
+    function hint(x, y) {
+      /* a tap on a piece: say how it works, right where the finger was */
+      if (!W.holdTip) return;
+      if (!tip) { tip = el('p', 'cz__tip', ''); tip.setAttribute('aria-hidden', 'true'); frame.appendChild(tip); }
+      tip.textContent = W.holdTip;
+      var r = frame.getBoundingClientRect(), half = tip.offsetWidth / 2 + 8;
+      tip.style.left = Math.min(Math.max(x - r.left, half), r.width - half) + 'px';
+      tip.style.top = Math.max(y - r.top, 52) + 'px';
+      tip.classList.remove('is-on');
+      void tip.offsetWidth;
+      tip.classList.add('is-on');
+      clearTimeout(tipTimer);
+      tipTimer = setTimeout(function () { tip.classList.remove('is-on'); }, 1800);
+    }
+
+    /* ---------- pressing on the photo ----------
+       Press and hold a piece: its ring opens under the finger. Slide to a
+       color (the photo changes at once) and let go on it to keep it; let go in
+       the middle and nothing changes. A quick tap only shows the dots. */
+    var press = null, HOLD = 230, HOLD_MOUSE = 170;
+    frame.addEventListener('contextmenu', function (e) { if (cur) e.preventDefault(); });
+    frame.addEventListener('pointerdown', function (e) {
+      if (!cur || ring || (e.pointerType === 'mouse' && e.button !== 0)) return;
+      if (e.target.closest && e.target.closest('.cz__spot')) return;
+      warmAll();
+      var t = pick(e.clientX, e.clientY);
+      press = { t: t, x: e.clientX, y: e.clientY, type: e.pointerType, pid: e.pointerId, timer: 0, open: false };
+      if (e.pointerType !== 'touch') {
+        e.preventDefault();
+        try { frame.setPointerCapture(e.pointerId); } catch (err) { /* fine */ }
+      }
+      if (!t) return;
+      press.timer = setTimeout(function () {
+        if (!press || press.open) return;
+        press.open = true;
+        dots(false);
+        if (tip) tip.classList.remove('is-on');
+        open(press.t, press.x, press.y, 'hold');
+        if (press.lx != null) track(press.lx, press.ly);
+      }, e.pointerType === 'touch' ? HOLD : HOLD_MOUSE);
+    });
+    frame.addEventListener('pointermove', function (e) {
+      if (e.pointerType === 'mouse' && !ring && !press) { dots(true, 2200); warmAll(); }
+      if (!press || e.pointerId !== press.pid) return;
+      if (!press.open) {
+        if (press.type === 'touch') {
+          /* a finger that moves before the hold is a scroll */
+          if (Math.hypot(e.clientX - press.x, e.clientY - press.y) > 10) { clearTimeout(press.timer); press = null; }
+        } else { press.lx = e.clientX; press.ly = e.clientY; }
+        return;
+      }
+      if (ring && ring.mode === 'hold') track(e.clientX, e.clientY);
+    });
+    frame.addEventListener('pointerleave', function (e) { if (e.pointerType === 'mouse' && !press) dots(true, 450); });
+    function up(e) {
+      if (!press || e.pointerId !== press.pid) return;
+      var p = press;
+      press = null;
+      clearTimeout(p.timer);
+      if (e.type === 'pointercancel') { if (p.open) cancel(); return; }
+      if (!p.open) {
+        /* a tap or a click: show what can change, and how */
+        dots(true, p.type === 'touch' ? 3200 : 2200);
+        if (p.t) hint(p.x, p.y);
+        return;
+      }
+      if (!ring) return;
+      if (ring.hot) commit(); else cancel();
+    }
+    frame.addEventListener('pointerup', up);
+    frame.addEventListener('pointercancel', up);
+    /* while a ring is held open, the finger drives it and the page stays put */
+    frame.addEventListener('touchmove', function (e) { if (ring && ring.mode === 'hold') e.preventDefault(); }, { passive: false });
+    /* the buttons on the photo: Enter or Space opens the ring as a menu */
+    spotsEl.addEventListener('click', function (e) {
+      var b = e.target.closest('.cz__spot');
+      if (!b || e.detail !== 0) return;
+      var r = b.getBoundingClientRect();
+      open(b._t, r.left + r.width / 2, r.top + r.height / 2, 'key', b);
+    });
+    /* Escape also lets go of a ring held with the mouse or a finger (focus is not in it then) */
+    document.addEventListener('keydown', function (e) {
+      if (ring && e.key === 'Escape' && !ring.layer.contains(document.activeElement)) { e.preventDefault(); cancel(); }
+    });
+    window.addEventListener('resize', function () { if (ring) cancel(); });
+    window.addEventListener('scroll', function () { if (ring && ring.mode !== 'hold') cancel(); }, { passive: true });
+
+    /* start when the photo nears the screen */
+    var started = false;
+    function start() { if (!started) { started = true; render(); } }
+    if ('IntersectionObserver' in window) {
+      var io = new IntersectionObserver(function (es) {
+        if (es.some(function (en) { return en.isIntersecting; })) { io.disconnect(); start(); }
+      }, { rootMargin: '600px 0px' });
+      io.observe(root);
+    } else { start(); }
   }
 
   /* ---- generic horizontal scroller: edge fades + directional arrows ----

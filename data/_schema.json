@@ -435,6 +435,38 @@
           ]
         },
         {
+          "bt": "Press and hold rings (words)",
+          "kind": "obj",
+          "path": "rings",
+          "fields": [
+            {
+              "k": "hint",
+              "l": "Hint under the photo",
+              "type": "area"
+            },
+            {
+              "k": "holdTip",
+              "l": "Tip after a quick tap"
+            },
+            {
+              "k": "knot",
+              "l": "Knot (ring title)"
+            },
+            {
+              "k": "tie",
+              "l": "Tie (ring title)"
+            },
+            {
+              "k": "solid",
+              "l": "Solid knots (first step)"
+            },
+            {
+              "k": "twoTone",
+              "l": "Two-tone knots (first step)"
+            }
+          ]
+        },
+        {
           "bt": "GC Knots - designs",
           "kind": "arr",
           "path": "types.0.designs",

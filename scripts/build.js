@@ -162,6 +162,7 @@ const gcw = () => JSON.stringify({
     defaultTieColor: swapper.defaultTieColor,
     soonLabel: swapper.soonLabel,
     soonNote: swapper.soonNote,
+    rings: swapper.rings || {},
     types: swapper.types.map(t => ({
       id: t.id,
       label: t.label,
@@ -455,34 +456,39 @@ function customizerHTML(opts) {
     </div>
 `;
 
+  /* The press and hold rings carry what can be worn today (main.js); what
+     is coming next is one line under the panel, built from the designs
+     marked coming-soon in swapper.json. */
+  const R = swapper.rings || {};
+  const soonRows = swapper.types.map((t, ti) => {
+    const names = t.designs.map((d, di) => ({ d, di })).filter(x => x.d.status !== 'available');
+    if (!names.length) return '';
+    return `<li><span class="t"${E(edf('swapper.json', `types.${ti}.label`))}>${esc(t.label)}</span> ${names.map(x => `<span${E(edf('swapper.json', `types.${ti}.designs.${x.di}.label`))}>${esc(x.d.label)}</span>`).join(', ')}</li>`;
+  }).filter(Boolean);
+  const soon = soonRows.length ? `        <div class="cz__soon">
+          <p class="k"${E(edf('swapper.json', 'soonLabel'))}>${esc(swapper.soonLabel)}</p>
+          <ul>${soonRows.join('')}</ul>
+          <p class="note"${E(edf('swapper.json', 'soonNote'))}>${esc(swapper.soonNote)}</p>
+        </div>
+` : '';
+
   return `<section id="customize" class="section cz${embed ? ' cz--embed' : ''}" data-customizer>
   <div class="wrap">
 ${head}    <div class="cz__grid">
       <div class="cz__stagewrap${embed ? '' : ' reveal'}">
         <div class="cz__stage" data-cz-stage></div>
-        <p class="cz__hint">Drag across the image to change colors</p>
+        <p class="cz__hint"><span class="cz__hold" aria-hidden="true"></span><span${E(edf('swapper.json', 'rings.hint'))}>${esc(R.hint || '')}</span></p>
       </div>
       <div class="cz__side${embed ? '' : ' reveal'}" data-delay="1">
-        <div class="cz__picker">
-          <div class="cz__pick" data-cz-pick="knots">
-            <div class="cz__rowlabel"><span class="k"${E(edf('swapper.json', 'types.0.label'))}>${esc(swapper.types[0].label)}</span><span class="v" data-cz-knotname></span></div>
-            <div class="cz__tabs" data-cz-designs="knots"></div>
-            <div class="cz__opts" data-cz-colors="knots"></div>
-          </div>
-          <div class="cz__pick" data-cz-pick="ties">
-            <div class="cz__rowlabel"><span class="k"${E(edf('swapper.json', 'types.1.label'))}>${esc(swapper.types[1].label)}</span><span class="v" data-cz-tiename></span></div>
-            <div class="cz__tabs" data-cz-designs="ties"></div>
-            <div class="cz__opts" data-cz-colors="ties"></div>
-          </div>
-        </div>
         <div class="cz__panel">
           <p class="now">Your combination</p>
           <p class="name" data-cz-combo></p>
           <a class="btn btn--gold btn--ondark" data-cz-cta href="/shop"${embed ? ' target="_top"' : ''}><span${E(edf('swapper.json', 'ctaLabel'))}>${esc(swapper.ctaLabel)}</span> <span class="arw-slot"></span></a>
           <p class="cz__count" data-cz-count></p>
         </div>
-      </div>
+${soon}      </div>
     </div>
+    <p class="cz__live" data-cz-live aria-live="polite"></p>
   </div>
 </section>`;
 }

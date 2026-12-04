@@ -8,6 +8,14 @@
   "ctaLabel": "Shop this combination",
   "soonLabel": "Coming soon",
   "soonNote": "A new design, arriving soon. Join the house below and you will be the first to see it.",
+  "rings": {
+    "hint": "Press and hold the knot or the tie, slide to a color and let go.",
+    "holdTip": "Press and hold to change it",
+    "knot": "Knot",
+    "tie": "Tie",
+    "solid": "Solid",
+    "twoTone": "Two-tone"
+  },
 
   "types": [
     {

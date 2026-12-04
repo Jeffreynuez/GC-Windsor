@@ -42,8 +42,17 @@ The hero autoplays `gcwindsor/video/hero-promo-1080` — silent, looping, with a
 
 The centerpiece. A base photo of the model (`swapper/main`) with a **tie layer**
 and a **knot layer** stacked on top as transparent PNGs. All three share the same
-7010×4674 frame, so they register exactly — no manual alignment. Clicking a swatch
-crossfades the relevant layer.
+7010×4674 frame, so they register exactly, with no manual alignment.
+
+Since December 2026 the choices live **on the photo**, the same press and hold
+rings as Emmanuel Menswear's Build your look: press and hold the knot or the tie
+and its colors bloom round the finger; slide to one and the photo wears it at
+once; let go to keep it, or let go away from the ring to leave it as it was.
+The knot opens in two steps (Solid, then Two-tone); when a second knot or tie
+design goes on sale, the first step becomes the designs. A tap shows a dot on
+each piece and a short tip; the dots are also the keyboard's way in (Enter opens
+the same ring as a menu). Designs marked `coming-soon` are listed under the panel.
+The words on the rings are `rings` in `swapper.json` (CMS: Press and hold rings).
 
 12 knots × 6 ties = **72 combinations**. Adding a new knot or tie is a new entry in
 `swapper.json` plus its PNG on Cloudinary — no code changes.
