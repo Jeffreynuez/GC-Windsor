@@ -65,9 +65,27 @@ const fpOf = u => { const m = String(u || '').match(/#fp=([\d.]+),([\d.]+)$/); r
 const stripFp = u => String(u || '').replace(/#fp=[\d.]+,[\d.]+$/, '');
 const fps = u => { const f = fpOf(u); return f ? ` style="object-position:${f.x}% ${f.y}%"` : ''; };
 
+/* Pictures uploaded through the CMS since December 2026 sit in the shared
+   Vercel Blob store: the data files hold their full https URL, up to 2600px.
+   They go out through Vercel's image resizer, /_vercel/image (allowed for
+   that store under "images" in vercel.json), at the width the transform asks
+   for (its last w_, rounded up to an allowed size; 1920 without one). Crops,
+   pads and fills in the transform do not apply to them: CSS sizes the
+   picture. SVG, GIF and video go as they are. */
+const BLOB_HOST = 'https://ra5ch0upojqt8dbh.public.blob.vercel-storage.com/';
+const BLOB_SIZES = [64, 128, 256, 384, 640, 828, 1080, 1280, 1600, 1920, 2560];   // = vercel.json images.sizes
+function blobImg(u, transform) {
+  if (/\.(svg|gif|mp4|webm|mov)$/i.test(u)) return u;
+  const ws = String(transform || '').match(/(?:^|[,/])w_\d+/g);
+  const want = ws ? +ws.pop().replace(/\D/g, '') : 1920;
+  const w = BLOB_SIZES.find(x => x >= want) || BLOB_SIZES[BLOB_SIZES.length - 1];
+  return '/_vercel/image?url=' + encodeURIComponent(u) + '&w=' + w + '&q=' + (/q_auto:good/.test(transform || '') ? 82 : 75);
+}
+
 function cdn(u, transform, kind) {
   if (!u) return '';
   u = stripFp(String(u));
+  if (u.startsWith(BLOB_HOST)) return kind === 'video' ? u : blobImg(u, transform);
   if (!u.startsWith('CDN:')) return local(u);        // already a full URL
   return local(cdnRemote(u, transform, kind));
 }
@@ -96,7 +114,7 @@ const img = (u, t) => cdn(u, t || 'f_auto,q_auto', 'image');
 const vid = (u, t) => {
   if (!u) return '';
   u = stripFp(String(u));
-  if (!u.startsWith('CDN:')) return local(u);
+  if (!u.startsWith('CDN:')) return local(u);        // a full URL (a Blob video goes as it is)
   const out = cdnRemote(u, t || 'q_auto', 'video');
   return local(CDN_RE.test(u.slice(4)) ? out : out + '.mp4');  // bare ids need the ext
 };

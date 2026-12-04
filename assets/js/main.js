@@ -121,8 +121,13 @@
        the source): 800, 1200 or the full 1600. */
     var frameW = Math.min(1600, (root.getBoundingClientRect().width || 1200) * (window.devicePixelRatio || 1));
     var WIDTH = frameW <= 800 ? 800 : frameW <= 1200 ? 1200 : 1600;
-    /* local copies (assets/media/.../w1600.webp, see scripts/media.js) or a Cloudinary fallback */
-    function size(src) { return src ? src.replace(/\/w1600\.webp$/, '/w' + WIDTH + '.webp').replace(/w_1600/, 'w_' + WIDTH) : src; }
+    /* local copies (assets/media/.../w1600.webp, see scripts/media.js), a layer
+       uploaded through the CMS (Vercel's resizer, w=1600; 828 and 1280 are its
+       nearest allowed sizes) or a Cloudinary fallback */
+    function size(src) {
+      return src ? src.replace(/\/w1600\.webp$/, '/w' + WIDTH + '.webp').replace(/w_1600/, 'w_' + WIDTH)
+        .replace(/^(\/_vercel\/image\?.*[?&]w=)1600(?=&|$)/, '$1' + (WIDTH === 800 ? 828 : WIDTH === 1200 ? 1280 : 1600)) : src;
+    }
 
     /* ---- stage: base + two <img> per part + the dots ---- */
     var stage = $('[data-cz-stage]', root);
