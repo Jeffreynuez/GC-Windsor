@@ -3,6 +3,12 @@
   "outputDirectory": ".",
   "cleanUrls": true,
   "trailingSlash": false,
+  "images": {
+    "sizes": [64, 128, 256, 384, 640, 828, 1080, 1280, 1600, 1920, 2560],
+    "remotePatterns": [{ "protocol": "https", "hostname": "ra5ch0upojqt8dbh.public.blob.vercel-storage.com" }],
+    "formats": ["image/webp"],
+    "minimumCacheTTL": 2678400
+  },
   "headers": [
     {
       "source": "/embed/(.*)",

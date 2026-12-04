@@ -48,9 +48,16 @@ How it fits together:
   (no Cloudinary transformations), makes the same version with sharp (WebP,
   or JPEG for the share image), and rewrites `data/media.json`. Videos are
   copied as Cloudinary delivered them. It needs sharp: `npm i --no-save sharp`.
-- After a new upload through the CMS, the build lists any picture that still
-  loads from Cloudinary. Run `npm run media`, then `npm run build`, and commit
-  `assets/media/` and `data/media.json`.
+- Pictures uploaded through the CMS since then go to the shared Vercel Blob
+  store (`jrd-cms-media`, folder `gcwindsor/`) and need no extra step: the data
+  files hold their https URL, and `build.js` sends them through Vercel's image
+  resizer (`/_vercel/image`, set up under `images` in `vercel.json`) at the
+  width each spot asks for. Customizer layers follow the 800/1200/1600 rule in
+  `main.js` as 828/1280/1600, the resizer's nearest sizes.
+- A Cloudinary picture picked from the CMS library's Older tab is the
+  exception: the build lists it, and it loads from Cloudinary until you run
+  `npm run media`, then `npm run build`, and commit `assets/media/` and
+  `data/media.json`.
 
 The hero autoplays `gcwindsor/video/hero-promo-1080` — silent, looping, with a
 720p source swapped in under 860px and a poster frame so nothing flashes.
